@@ -483,6 +483,14 @@ export default function AssetPage({ category, title }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Transactions Modal */}
+      <TransactionsModal
+        asset={selectedAsset}
+        open={transactionsModalOpen}
+        onOpenChange={setTransactionsModalOpen}
+        onTransactionAdded={fetchAssets}
+      />
     </div>
   );
 }
