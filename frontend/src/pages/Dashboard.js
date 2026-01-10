@@ -38,8 +38,13 @@ export default function Dashboard() {
 
   const fetchData = async () => {
     try {
+      const params = new URLSearchParams();
+      if (selectedYear && selectedYear !== 'all') {
+        params.append('year', selectedYear);
+      }
+
       const [summaryRes, assetsRes] = await Promise.all([
-        axios.get(`${API}/dashboard/summary`),
+        axios.get(`${API}/dashboard/summary?${params.toString()}`),
         axios.get(`${API}/assets`)
       ]);
       setSummary(summaryRes.data);
