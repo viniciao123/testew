@@ -49,23 +49,31 @@ export default function Dashboard() {
         params.append('year', selectedYear);
       }
 
-      const [summaryRes, assetsRes, evolutionRes] = await Promise.all([
+      // Fetch summary and assets
+      const [summaryRes, assetsRes] = await Promise.all([
         axios.get(`${API}/dashboard/summary?${params.toString()}`),
-        axios.get(`${API}/assets`),
-        selectedYear !== 'all' 
-          ? axios.get(`${API}/snapshots/portfolio?year=${selectedYear}`)
-          : axios.get(`${API}/snapshots/portfolio`)
+        axios.get(`${API}/assets`)
       ]);
       setSummary(summaryRes.data);
       setAssets(assetsRes.data);
       
-      // Format evolution data for chart
-      const evolutionData = evolutionRes.data.map(snap => ({
-        month: MONTHS[snap.month - 1],
-        value: snap.total_current,
-        invested: snap.total_invested
-      }));
-      setPortfolioEvolution(evolutionData);
+      // Fetch evolution data from history
+      try {
+        const historyYear = selectedYear === 'all' ? currentYear : selectedYear;
+        const evolutionRes = await axios.get(`${API}/history/monthly?year=${historyYear}`);
+        
+        const evolutionData = evolutionRes.data
+          .sort((a, b) => a.month - b.month)
+          .map(snap => ({
+            month: MONTHS[snap.month - 1],
+            value: snap.total_current,
+            invested: snap.total_invested
+          }));
+        setPortfolioEvolution(evolutionData);
+      } catch (error) {
+        console.log('No evolution data available');
+        setPortfolioEvolution([]);
+      }
     } catch (error) {
       console.error('Error fetching data:', error);
       toast.error('Erro ao carregar dados');
