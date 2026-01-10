@@ -64,6 +64,58 @@ class DividendCreate(BaseModel):
     dividend_type: Literal["dividendo", "jcp", "amortizacao", "rendimento"]
     notes: Optional[str] = None
 
+class MonthlySnapshot(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    year: int
+    month: int
+    asset_id: str
+    quantity: float
+    avg_price: float
+    avg_price_with_dividends: float
+    current_price: float
+    total_value: float
+    percentage_of_portfolio: float
+    monthly_contribution: float = 0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class MonthlySnapshotCreate(BaseModel):
+    year: int
+    month: int
+    asset_id: str
+    quantity: float
+    avg_price: float
+    avg_price_with_dividends: float
+    current_price: float
+    total_value: float
+    percentage_of_portfolio: float
+    monthly_contribution: float = 0
+
+class PortfolioSnapshot(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    year: int
+    month: int
+    total_invested: float
+    total_current: float
+    total_gain: float
+    total_gain_percent: float
+    monthly_contribution: float = 0
+    growth_without_contribution: float = 0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class PortfolioSnapshotCreate(BaseModel):
+    year: int
+    month: int
+    total_invested: float
+    total_current: float
+    total_gain: float
+    total_gain_percent: float
+    monthly_contribution: float = 0
+    growth_without_contribution: float = 0
+
 class Asset(BaseModel):
     model_config = ConfigDict(extra="ignore")
     
