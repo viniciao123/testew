@@ -34,7 +34,7 @@ export default function Dashboard() {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedYear, setSelectedYear] = useState('all');
   const [portfolioEvolution, setPortfolioEvolution] = useState([]);
 
   const currentYear = new Date().getFullYear();
