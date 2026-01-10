@@ -22,6 +22,8 @@ export default function AssetPage({ category, title }) {
   const [editingAsset, setEditingAsset] = useState(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [assetToDelete, setAssetToDelete] = useState(null);
+  const [transactionsModalOpen, setTransactionsModalOpen] = useState(false);
+  const [selectedAsset, setSelectedAsset] = useState(null);
   const [formData, setFormData] = useState({
     name: '',
     quantity: '',
