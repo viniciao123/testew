@@ -770,7 +770,133 @@ async def get_monthly_snapshots(year: int, month: Optional[int] = None):
     
     return snapshots
 
-@api_router.get("/snapshots/portfolio")
+@api_router.get("/history/monthly")
+async def get_monthly_history(year: Optional[int] = None):
+    """Get monthly portfolio history automatically calculated from transactions"""
+    # Get all transactions
+    query = {}
+    if year:
+        query['date'] = {
+            '$gte': f"{year}-01-01",
+            '$lte': f"{year}-12-31"
+        }
+    
+    transactions = await db.transactions.find(query, {"_id": 0}).sort("date", 1).to_list(10000)
+    
+    if not transactions:
+        return []
+    
+    # Get all assets
+    assets = await db.assets.find({}, {"_id": 0}).to_list(1000)
+    asset_map = {a['id']: a for a in assets}
+    
+    # Group transactions by year-month
+    monthly_data = {}
+    
+    for trans in transactions:
+        trans_date = trans['date'] if isinstance(trans['date'], str) else trans['date'].isoformat()
+        year_month = trans_date[:7]  # "2025-10"
+        
+        if year_month not in monthly_data:
+            monthly_data[year_month] = {
+                'year': int(year_month[:4]),
+                'month': int(year_month[5:7]),
+                'total_invested': 0,
+                'total_current': 0,
+                'assets': {}
+            }
+        
+        asset_id = trans['asset_id']
+        if asset_id not in monthly_data[year_month]['assets']:
+            monthly_data[year_month]['assets'][asset_id] = {
+                'quantity': 0,
+                'total_cost': 0,
+                'transactions': []
+            }
+        
+        if trans['transaction_type'] == 'compra':
+            monthly_data[year_month]['assets'][asset_id]['quantity'] += trans['quantity']
+            monthly_data[year_month]['assets'][asset_id]['total_cost'] += trans['quantity'] * trans['price']
+            monthly_data[year_month]['total_invested'] += trans['quantity'] * trans['price']
+        else:  # venda
+            monthly_data[year_month]['assets'][asset_id]['quantity'] -= trans['quantity']
+            # Ajustar custo proporcionalmente
+            if monthly_data[year_month]['assets'][asset_id]['quantity'] > 0:
+                avg_price = monthly_data[year_month]['assets'][asset_id]['total_cost'] / (monthly_data[year_month]['assets'][asset_id]['quantity'] + trans['quantity'])
+                monthly_data[year_month]['assets'][asset_id]['total_cost'] = monthly_data[year_month]['assets'][asset_id]['quantity'] * avg_price
+    
+    # Calculate cumulative values
+    cumulative_portfolio = {}
+    sorted_months = sorted(monthly_data.keys())
+    
+    result = []
+    for month_key in sorted_months:
+        month_data = monthly_data[month_key]
+        
+        # Update cumulative portfolio
+        for asset_id, asset_data in month_data['assets'].items():
+            if asset_id not in cumulative_portfolio:
+                cumulative_portfolio[asset_id] = {
+                    'quantity': 0,
+                    'total_cost': 0
+                }
+            cumulative_portfolio[asset_id]['quantity'] = asset_data['quantity']
+            cumulative_portfolio[asset_id]['total_cost'] = asset_data['total_cost']
+        
+        # Calculate current values
+        total_invested = sum(a['total_cost'] for a in cumulative_portfolio.values())
+        total_current = 0
+        
+        assets_detail = []
+        for asset_id, portfolio_data in cumulative_portfolio.items():
+            if portfolio_data['quantity'] <= 0:
+                continue
+                
+            asset = asset_map.get(asset_id)
+            if not asset:
+                continue
+            
+            avg_price = portfolio_data['total_cost'] / portfolio_data['quantity'] if portfolio_data['quantity'] > 0 else 0
+            current_price = asset.get('current_price') or asset['avg_price']
+            total_value = portfolio_data['quantity'] * current_price
+            total_current += total_value
+            
+            # Get dividends for this asset up to this month
+            dividends = await db.dividends.find({
+                "asset_id": asset_id,
+                "date": {"$lte": f"{month_key}-31"}
+            }, {"_id": 0}).to_list(1000)
+            
+            total_dividends = sum([d['amount'] for d in dividends])
+            avg_price_with_dividends = avg_price - (total_dividends / portfolio_data['quantity'] if portfolio_data['quantity'] > 0 else 0)
+            
+            percentage_of_portfolio = (total_value / total_current * 100) if total_current > 0 else 0
+            
+            assets_detail.append({
+                'asset_id': asset_id,
+                'asset_name': asset['name'],
+                'category': asset['category'],
+                'quantity': portfolio_data['quantity'],
+                'avg_price': avg_price,
+                'avg_price_with_dividends': avg_price_with_dividends,
+                'current_price': current_price,
+                'total_value': total_value,
+                'percentage_of_portfolio': percentage_of_portfolio
+            })
+        
+        result.append({
+            'year': month_data['year'],
+            'month': month_data['month'],
+            'month_key': month_key,
+            'total_invested': total_invested,
+            'total_current': total_current,
+            'total_gain': total_current - total_invested,
+            'total_gain_percent': ((total_current - total_invested) / total_invested * 100) if total_invested > 0 else 0,
+            'monthly_contribution': month_data['total_invested'],
+            'assets': assets_detail
+        })
+    
+    return result
 async def get_portfolio_snapshots(year: Optional[int] = None):
     """Get portfolio snapshots for evolution tracking"""
     query = {}
