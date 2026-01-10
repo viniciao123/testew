@@ -643,6 +643,176 @@ async def recalculate_asset_stats(asset_id: str):
         }}
     )
 
+# Monthly Snapshot endpoints
+@api_router.post("/snapshots/create-monthly")
+async def create_monthly_snapshots(year: int, month: int):
+    """Create snapshots for all assets for a specific month"""
+    assets = await db.assets.find({}, {"_id": 0}).to_list(1000)
+    
+    # Calculate total portfolio value
+    total_portfolio = 0
+    for asset in assets:
+        current_price = asset.get('current_price') or asset['avg_price']
+        total_value = asset['quantity'] * current_price
+        total_portfolio += total_value
+    
+    # Create snapshots for each asset
+    for asset in assets:
+        current_price = asset.get('current_price') or asset['avg_price']
+        total_value = asset['quantity'] * current_price
+        percentage = (total_value / total_portfolio * 100) if total_portfolio > 0 else 0
+        
+        # Calculate avg price with dividends
+        dividends = await db.dividends.find({
+            "asset_id": asset['id'],
+            "date": {
+                "$gte": f"{year}-{month:02d}-01",
+                "$lte": f"{year}-{month:02d}-31"
+            }
+        }, {"_id": 0}).to_list(1000)
+        
+        total_dividends = sum([d['amount'] for d in dividends])
+        avg_price_with_dividends = asset['avg_price'] - (total_dividends / asset['quantity'] if asset['quantity'] > 0 else 0)
+        
+        snapshot_dict = {
+            "year": year,
+            "month": month,
+            "asset_id": asset['id'],
+            "quantity": asset['quantity'],
+            "avg_price": asset['avg_price'],
+            "avg_price_with_dividends": avg_price_with_dividends,
+            "current_price": current_price,
+            "total_value": total_value,
+            "percentage_of_portfolio": percentage,
+            "monthly_contribution": 0
+        }
+        
+        snapshot_obj = MonthlySnapshot(**snapshot_dict)
+        doc = snapshot_obj.model_dump()
+        doc['created_at'] = doc['created_at'].isoformat()
+        
+        # Check if snapshot already exists
+        existing = await db.monthly_snapshots.find_one({
+            "year": year,
+            "month": month,
+            "asset_id": asset['id']
+        }, {"_id": 0})
+        
+        if existing:
+            await db.monthly_snapshots.update_one(
+                {"year": year, "month": month, "asset_id": asset['id']},
+                {"$set": doc}
+            )
+        else:
+            await db.monthly_snapshots.insert_one(doc)
+    
+    # Create portfolio snapshot
+    summary = await get_dashboard_summary()
+    
+    # Calculate growth without contribution
+    prev_month = month - 1 if month > 1 else 12
+    prev_year = year if month > 1 else year - 1
+    
+    prev_snapshot = await db.portfolio_snapshots.find_one({
+        "year": prev_year,
+        "month": prev_month
+    }, {"_id": 0})
+    
+    growth_without_contribution = 0
+    if prev_snapshot:
+        growth_without_contribution = summary['total_current'] - prev_snapshot['total_current'] - 0  # monthly_contribution would be added here
+    
+    portfolio_dict = {
+        "year": year,
+        "month": month,
+        "total_invested": summary['total_invested'],
+        "total_current": summary['total_current'],
+        "total_gain": summary['total_gain'],
+        "total_gain_percent": summary['total_gain_percent'],
+        "monthly_contribution": 0,
+        "growth_without_contribution": growth_without_contribution
+    }
+    
+    portfolio_obj = PortfolioSnapshot(**portfolio_dict)
+    doc = portfolio_obj.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    existing_portfolio = await db.portfolio_snapshots.find_one({
+        "year": year,
+        "month": month
+    }, {"_id": 0})
+    
+    if existing_portfolio:
+        await db.portfolio_snapshots.update_one(
+            {"year": year, "month": month},
+            {"$set": doc}
+        )
+    else:
+        await db.portfolio_snapshots.insert_one(doc)
+    
+    return {"message": f"Snapshots created for {year}-{month:02d}", "assets_count": len(assets)}
+
+@api_router.get("/snapshots/monthly")
+async def get_monthly_snapshots(year: int, month: Optional[int] = None):
+    """Get monthly snapshots for a year or specific month"""
+    query = {"year": year}
+    if month:
+        query["month"] = month
+    
+    snapshots = await db.monthly_snapshots.find(query, {"_id": 0}).sort("month", 1).to_list(1000)
+    
+    for snap in snapshots:
+        if isinstance(snap['created_at'], str):
+            snap['created_at'] = datetime.fromisoformat(snap['created_at'])
+    
+    return snapshots
+
+@api_router.get("/snapshots/portfolio")
+async def get_portfolio_snapshots(year: Optional[int] = None):
+    """Get portfolio snapshots for evolution tracking"""
+    query = {}
+    if year:
+        query["year"] = year
+    
+    snapshots = await db.portfolio_snapshots.find(query, {"_id": 0}).sort([("year", 1), ("month", 1)]).to_list(1000)
+    
+    for snap in snapshots:
+        if isinstance(snap['created_at'], str):
+            snap['created_at'] = datetime.fromisoformat(snap['created_at'])
+    
+    return snapshots
+
+@api_router.put("/snapshots/monthly-contribution")
+async def update_monthly_contribution(year: int, month: int, contribution: float):
+    """Update monthly contribution amount"""
+    result = await db.portfolio_snapshots.update_one(
+        {"year": year, "month": month},
+        {"$set": {"monthly_contribution": contribution}}
+    )
+    
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Snapshot not found")
+    
+    # Recalculate growth without contribution
+    snapshot = await db.portfolio_snapshots.find_one({"year": year, "month": month}, {"_id": 0})
+    
+    prev_month = month - 1 if month > 1 else 12
+    prev_year = year if month > 1 else year - 1
+    
+    prev_snapshot = await db.portfolio_snapshots.find_one({
+        "year": prev_year,
+        "month": prev_month
+    }, {"_id": 0})
+    
+    if prev_snapshot:
+        growth_without_contribution = snapshot['total_current'] - prev_snapshot['total_current'] - contribution
+        await db.portfolio_snapshots.update_one(
+            {"year": year, "month": month},
+            {"$set": {"growth_without_contribution": growth_without_contribution}}
+        )
+    
+    return {"message": "Contribution updated"}
+
 # Include the router in the main app
 app.include_router(api_router)
 
