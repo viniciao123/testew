@@ -427,14 +427,17 @@ async def get_dashboard_summary(start_date: Optional[str] = None, end_date: Opti
 async def create_transaction(transaction_input: TransactionCreate):
     transaction_dict = transaction_input.model_dump()
     
-    # Convert date to string for MongoDB
-    if isinstance(transaction_dict['date'], date):
+    # Convert date to string for MongoDB (date objects are not supported)
+    if isinstance(transaction_dict.get('date'), date):
         transaction_dict['date'] = transaction_dict['date'].isoformat()
     
     transaction_obj = Transaction(**transaction_dict)
     
     doc = transaction_obj.model_dump()
     doc['created_at'] = doc['created_at'].isoformat()
+    # Ensure date is string
+    if isinstance(doc.get('date'), date):
+        doc['date'] = doc['date'].isoformat()
     
     await db.transactions.insert_one(doc)
     
