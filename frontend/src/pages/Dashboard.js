@@ -222,6 +222,42 @@ export default function Dashboard() {
 
       {/* Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Portfolio Evolution */}
+        <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5" data-testid="evolution-chart">
+          <CardHeader>
+            <CardTitle className="text-xl font-bold text-white" style={{ fontFamily: 'Chivo, sans-serif' }}>
+              Evolução Patrimonial {selectedYear}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {portfolioEvolution.length > 0 ? (
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={portfolioEvolution}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.1)" />
+                  <XAxis dataKey="month" stroke="#94a3b8" style={{ fontSize: '12px' }} />
+                  <YAxis stroke="#94a3b8" style={{ fontSize: '12px' }} tickFormatter={(value) => `R$ ${(value / 1000).toFixed(0)}k`} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#0f172a',
+                      border: '1px solid rgba(148, 163, 184, 0.1)',
+                      borderRadius: '8px',
+                      color: '#fff'
+                    }}
+                    formatter={(value) => formatCurrency(value)}
+                  />
+                  <Line type="monotone" dataKey="value" stroke="#a3e635" strokeWidth={3} dot={{ fill: '#a3e635', r: 4 }} name="Patrimônio" />
+                  <Line type="monotone" dataKey="invested" stroke="#6366f1" strokeWidth={2} strokeDasharray="5 5" dot={{ fill: '#6366f1', r: 3 }} name="Investido" />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-[300px] flex flex-col items-center justify-center text-slate-400">
+                <p className="text-lg mb-2">Nenhum dado disponível</p>
+                <p className="text-sm">Crie snapshots mensais na aba Histórico</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Distribution Chart */}
         <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5" data-testid="distribution-chart">
           <CardHeader>
@@ -265,6 +301,10 @@ export default function Dashboard() {
             )}
           </CardContent>
         </Card>
+      </div>
+
+      {/* Performance Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
 
         {/* Top Performers */}
         <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5" data-testid="top-performers">
