@@ -118,15 +118,34 @@ export default function Dashboard() {
           </h1>
           <p className="text-slate-400 mt-2">Visão geral dos seus investimentos</p>
         </div>
-        <Button
-          onClick={refreshPrices}
-          disabled={refreshing}
-          data-testid="refresh-prices-btn"
-          className="bg-[#a3e635] text-[#020617] hover:bg-[#bef264] font-semibold px-6 py-6 rounded-full shadow-lg shadow-[#a3e635]/20 transition-all hover:scale-105 active:scale-95"
-        >
-          <RefreshCw size={18} className={refreshing ? 'animate-spin mr-2' : 'mr-2'} />
-          Atualizar Cotações
-        </Button>
+        <div className="flex items-center gap-4">
+          <div>
+            <Label className="text-slate-300 text-xs mb-1 block">Filtrar por Ano</Label>
+            <Select value={selectedYear.toString()} onValueChange={(value) => setSelectedYear(value === 'all' ? 'all' : parseInt(value))}>
+              <SelectTrigger className="bg-slate-950/50 border-white/10 text-white w-[140px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="bg-slate-950 border-white/10 text-white">
+                <SelectItem value="all">Todos</SelectItem>
+                {years.map(year => (
+                  <SelectItem key={year} value={year.toString()}>{year}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="text-slate-300 text-xs mb-1 block opacity-0">Action</Label>
+            <Button
+              onClick={refreshPrices}
+              disabled={refreshing}
+              data-testid="refresh-prices-btn"
+              className="bg-[#a3e635] text-[#020617] hover:bg-[#bef264] font-semibold px-6 py-6 rounded-full shadow-lg shadow-[#a3e635]/20 transition-all hover:scale-105 active:scale-95"
+            >
+              <RefreshCw size={18} className={refreshing ? 'animate-spin mr-2' : 'mr-2'} />
+              Atualizar Cotações
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* Stats Cards */}
