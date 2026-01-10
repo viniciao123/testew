@@ -3,6 +3,7 @@ import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import Dashboard from "@/pages/Dashboard";
 import AssetPage from "@/pages/AssetPage";
+import Dividends from "@/pages/Dividends";
 import Layout from "@/components/Layout";
 import { Toaster } from "@/components/ui/sonner";
 
@@ -19,6 +20,7 @@ function App() {
             <Route path="/etfs" element={<AssetPage category="etfs" title="ETFs" />} />
             <Route path="/criptomoedas" element={<AssetPage category="criptomoedas" title="Criptomoedas" />} />
             <Route path="/outros" element={<AssetPage category="outros" title="Outros" />} />
+            <Route path="/dividendos" element={<Dividends />} />
           </Routes>
         </Layout>
       </BrowserRouter>
