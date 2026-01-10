@@ -292,8 +292,15 @@ async def refresh_all_prices():
     return {"message": f"Updated prices for {updated_count} assets"}
 
 @api_router.get("/dashboard/summary")
-async def get_dashboard_summary():
-    """Get dashboard summary statistics"""
+async def get_dashboard_summary(start_date: Optional[str] = None, end_date: Optional[str] = None, year: Optional[int] = None):
+    """Get dashboard summary statistics with optional date filtering"""
+    query = {}
+    
+    # Build date filter if provided
+    if year:
+        start_date = f"{year}-01-01"
+        end_date = f"{year}-12-31"
+    
     assets = await db.assets.find({}, {"_id": 0}).to_list(1000)
     
     total_invested = 0
@@ -301,8 +308,40 @@ async def get_dashboard_summary():
     by_category = {}
     
     for asset in assets:
-        invested = asset['quantity'] * asset['avg_price']
-        current = asset['quantity'] * (asset.get('current_price') or asset['avg_price'])
+        # Get transactions for this asset
+        trans_query = {"asset_id": asset['id']}
+        if start_date or end_date:
+            date_filter = {}
+            if start_date:
+                date_filter["$gte"] = start_date
+            if end_date:
+                date_filter["$lte"] = end_date
+            if date_filter:
+                trans_query["date"] = date_filter
+        
+        transactions = await db.transactions.find(trans_query, {"_id": 0}).to_list(1000)
+        
+        # Calculate quantity and invested based on transactions
+        if transactions:
+            qty = 0
+            total_invested_asset = 0
+            for t in transactions:
+                if t['transaction_type'] == 'compra':
+                    qty += t['quantity']
+                    total_invested_asset += t['quantity'] * t['price']
+                else:
+                    qty -= t['quantity']
+                    total_invested_asset -= t['quantity'] * t['price']
+            
+            if qty > 0:
+                invested = total_invested_asset
+                current = qty * (asset.get('current_price') or asset['avg_price'])
+            else:
+                invested = 0
+                current = 0
+        else:
+            invested = asset['quantity'] * asset['avg_price']
+            current = asset['quantity'] * (asset.get('current_price') or asset['avg_price'])
         
         total_invested += invested
         total_current += current
@@ -330,6 +369,227 @@ async def get_dashboard_summary():
         'by_category': by_category,
         'total_assets': len(assets)
     }
+
+# Transaction endpoints
+@api_router.post("/transactions", response_model=Transaction)
+async def create_transaction(transaction_input: TransactionCreate):
+    transaction_dict = transaction_input.model_dump()
+    
+    # Convert date to string for MongoDB
+    if isinstance(transaction_dict['date'], date):
+        transaction_dict['date'] = transaction_dict['date'].isoformat()
+    
+    transaction_obj = Transaction(**transaction_dict)
+    
+    doc = transaction_obj.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    await db.transactions.insert_one(doc)
+    
+    # Recalculate asset avg_price and quantity
+    await recalculate_asset_stats(transaction_obj.asset_id)
+    
+    return transaction_obj
+
+@api_router.get("/transactions", response_model=List[Transaction])
+async def get_transactions(asset_id: Optional[str] = None, year: Optional[int] = None):
+    query = {}
+    if asset_id:
+        query['asset_id'] = asset_id
+    
+    if year:
+        query['date'] = {
+            '$gte': f"{year}-01-01",
+            '$lte': f"{year}-12-31"
+        }
+    
+    transactions = await db.transactions.find(query, {"_id": 0}).sort("date", -1).to_list(1000)
+    
+    for trans in transactions:
+        if isinstance(trans['created_at'], str):
+            trans['created_at'] = datetime.fromisoformat(trans['created_at'])
+        if isinstance(trans['date'], str):
+            trans['date'] = date.fromisoformat(trans['date'])
+    
+    return transactions
+
+@api_router.get("/transactions/by-year/{asset_id}")
+async def get_transactions_by_year(asset_id: str):
+    """Get transactions grouped by year"""
+    transactions = await db.transactions.find({"asset_id": asset_id}, {"_id": 0}).sort("date", -1).to_list(1000)
+    
+    by_year = {}
+    for trans in transactions:
+        if isinstance(trans['date'], str):
+            year = trans['date'][:4]
+        else:
+            year = str(trans['date'].year)
+        
+        if year not in by_year:
+            by_year[year] = []
+        
+        if isinstance(trans['created_at'], str):
+            trans['created_at'] = datetime.fromisoformat(trans['created_at'])
+        if isinstance(trans['date'], str):
+            trans['date'] = date.fromisoformat(trans['date'])
+        
+        by_year[year].append(trans)
+    
+    return by_year
+
+@api_router.delete("/transactions/{transaction_id}")
+async def delete_transaction(transaction_id: str):
+    transaction = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    if not transaction:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    asset_id = transaction['asset_id']
+    
+    result = await db.transactions.delete_one({"id": transaction_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    # Recalculate asset stats
+    await recalculate_asset_stats(asset_id)
+    
+    return {"message": "Transaction deleted successfully"}
+
+# Dividend endpoints
+@api_router.post("/dividends", response_model=Dividend)
+async def create_dividend(dividend_input: DividendCreate):
+    dividend_dict = dividend_input.model_dump()
+    
+    if isinstance(dividend_dict['date'], date):
+        dividend_dict['date'] = dividend_dict['date'].isoformat()
+    
+    dividend_obj = Dividend(**dividend_dict)
+    
+    doc = dividend_obj.model_dump()
+    doc['created_at'] = doc['created_at'].isoformat()
+    
+    await db.dividends.insert_one(doc)
+    return dividend_obj
+
+@api_router.get("/dividends", response_model=List[Dividend])
+async def get_dividends(asset_id: Optional[str] = None, year: Optional[int] = None, start_date: Optional[str] = None, end_date: Optional[str] = None):
+    query = {}
+    if asset_id:
+        query['asset_id'] = asset_id
+    
+    if year:
+        query['date'] = {
+            '$gte': f"{year}-01-01",
+            '$lte': f"{year}-12-31"
+        }
+    elif start_date or end_date:
+        date_filter = {}
+        if start_date:
+            date_filter["$gte"] = start_date
+        if end_date:
+            date_filter["$lte"] = end_date
+        if date_filter:
+            query['date'] = date_filter
+    
+    dividends = await db.dividends.find(query, {"_id": 0}).sort("date", -1).to_list(1000)
+    
+    for div in dividends:
+        if isinstance(div['created_at'], str):
+            div['created_at'] = datetime.fromisoformat(div['created_at'])
+        if isinstance(div['date'], str):
+            div['date'] = date.fromisoformat(div['date'])
+    
+    return dividends
+
+@api_router.get("/dividends/summary")
+async def get_dividends_summary(year: Optional[int] = None, start_date: Optional[str] = None, end_date: Optional[str] = None):
+    """Get dividend summary by asset and type"""
+    query = {}
+    
+    if year:
+        query['date'] = {
+            '$gte': f"{year}-01-01",
+            '$lte': f"{year}-12-31"
+        }
+    elif start_date or end_date:
+        date_filter = {}
+        if start_date:
+            date_filter["$gte"] = start_date
+        if end_date:
+            date_filter["$lte"] = end_date
+        if date_filter:
+            query['date'] = date_filter
+    
+    dividends = await db.dividends.find(query, {"_id": 0}).to_list(1000)
+    
+    by_asset = {}
+    by_type = {}
+    total = 0
+    
+    for div in dividends:
+        asset_id = div['asset_id']
+        div_type = div['dividend_type']
+        amount = div['amount']
+        
+        if asset_id not in by_asset:
+            by_asset[asset_id] = {
+                'total': 0,
+                'count': 0
+            }
+        by_asset[asset_id]['total'] += amount
+        by_asset[asset_id]['count'] += 1
+        
+        if div_type not in by_type:
+            by_type[div_type] = 0
+        by_type[div_type] += amount
+        
+        total += amount
+    
+    return {
+        'total': total,
+        'by_asset': by_asset,
+        'by_type': by_type,
+        'count': len(dividends)
+    }
+
+@api_router.delete("/dividends/{dividend_id}")
+async def delete_dividend(dividend_id: str):
+    result = await db.dividends.delete_one({"id": dividend_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Dividend not found")
+    return {"message": "Dividend deleted successfully"}
+
+# Helper function to recalculate asset statistics
+async def recalculate_asset_stats(asset_id: str):
+    """Recalculate average price and quantity based on transactions"""
+    transactions = await db.transactions.find({"asset_id": asset_id}, {"_id": 0}).sort("date", 1).to_list(1000)
+    
+    if not transactions:
+        return
+    
+    total_qty = 0
+    total_cost = 0
+    
+    for trans in transactions:
+        if trans['transaction_type'] == 'compra':
+            total_qty += trans['quantity']
+            total_cost += trans['quantity'] * trans['price']
+        else:
+            # For sales, reduce quantity proportionally
+            if total_qty > 0:
+                avg_price_before = total_cost / total_qty
+                total_qty -= trans['quantity']
+                total_cost = total_qty * avg_price_before if total_qty > 0 else 0
+    
+    avg_price = total_cost / total_qty if total_qty > 0 else 0
+    
+    await db.assets.update_one(
+        {"id": asset_id},
+        {"$set": {
+            "quantity": total_qty,
+            "avg_price": avg_price,
+            "updated_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
 
 # Include the router in the main app
 app.include_router(api_router)
