@@ -35,8 +35,12 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [portfolioEvolution, setPortfolioEvolution] = useState([]);
 
-  const years = Array.from({ length: 10 }, (_, i) => new Date().getFullYear() - i + 5);
+  const currentYear = new Date().getFullYear();
+  const years = Array.from({ length: currentYear - 2020 + 1 }, (_, i) => 2020 + i);
+
+  const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
   const fetchData = async () => {
     try {
