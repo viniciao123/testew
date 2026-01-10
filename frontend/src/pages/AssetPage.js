@@ -392,6 +392,19 @@ export default function AssetPage({ category, title }) {
                         </TableCell>
                         <TableCell className="text-center">
                           <div className="flex items-center justify-center gap-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setSelectedAsset(asset);
+                                setTransactionsModalOpen(true);
+                              }}
+                              className="h-8 w-8 p-0 text-slate-400 hover:text-[#a3e635] hover:bg-[#a3e635]/10"
+                              data-testid={`history-${asset.id}`}
+                              title="Histórico"
+                            >
+                              <History size={16} />
+                            </Button>
                             {asset.ticker && (
                               <Button
                                 size="sm"
