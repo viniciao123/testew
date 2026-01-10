@@ -52,7 +52,9 @@ export default function Dashboard() {
       const [summaryRes, assetsRes, evolutionRes] = await Promise.all([
         axios.get(`${API}/dashboard/summary?${params.toString()}`),
         axios.get(`${API}/assets`),
-        axios.get(`${API}/snapshots/portfolio?year=${selectedYear}`)
+        selectedYear !== 'all' 
+          ? axios.get(`${API}/snapshots/portfolio?year=${selectedYear}`)
+          : axios.get(`${API}/snapshots/portfolio`)
       ]);
       setSummary(summaryRes.data);
       setAssets(assetsRes.data);
