@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Landmark, TrendingUp, Building2, Layers, Bitcoin, MoreHorizontal, Menu, X, DollarSign } from 'lucide-react';
+import { LayoutDashboard, Landmark, TrendingUp, Building2, Layers, Bitcoin, MoreHorizontal, Menu, X, DollarSign, History } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export const Layout = ({ children }) => {
@@ -10,6 +10,7 @@ export const Layout = ({ children }) => {
 
   const navItems = [
     { path: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { path: '/historico', label: 'Histórico', icon: History },
     { path: '/renda-fixa', label: 'Renda Fixa', icon: Landmark },
     { path: '/acoes', label: 'Ações', icon: TrendingUp },
     { path: '/fiis', label: 'FIIs', icon: Building2 },
