@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Calendar, TrendingUp, TrendingDown } from 'lucide-react';
+import { Calendar, TrendingUp, TrendingDown, ArrowRight, Save } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -15,18 +16,12 @@ const MONTHS_PT = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
 ];
 
-const CATEGORY_NAMES = {
-  renda_fixa: 'Renda Fixa',
-  acoes: 'Ações',
-  fiis: 'FIIs',
-  etfs: 'ETFs',
-  criptomoedas: 'Criptomoedas',
-  outros: 'Outros'
-};
+const MONTHS_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
 export default function History() {
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
-  const [monthlyHistory, setMonthlyHistory] = useState([]);
+  const [monthlyData, setMonthlyData] = useState([]);
+  const [contributions, setContributions] = useState({});
   const [loading, setLoading] = useState(true);
 
   const currentYear = new Date().getFullYear();
@@ -35,8 +30,26 @@ export default function History() {
   const fetchData = async () => {
     try {
       const response = await axios.get(`${API}/history/monthly?year=${selectedYear}`);
-      const sorted = response.data.sort((a, b) => b.month - a.month);
-      setMonthlyHistory(sorted);
+      
+      // Create array for all 12 months
+      const allMonths = Array.from({ length: 12 }, (_, i) => {
+        const existingMonth = response.data.find(m => m.month === i + 1);
+        return existingMonth || {
+          month: i + 1,
+          year: selectedYear,
+          total_current: 0,
+          monthly_contribution: 0
+        };
+      });
+      
+      setMonthlyData(allMonths);
+      
+      // Initialize contributions from existing data
+      const contrib = {};
+      allMonths.forEach(m => {
+        contrib[m.month] = m.monthly_contribution || 0;
+      });
+      setContributions(contrib);
     } catch (error) {
       console.error('Error fetching data:', error);
       toast.error('Erro ao carregar dados');
@@ -49,24 +62,54 @@ export default function History() {
     fetchData();
   }, [selectedYear]);
 
+  const handleContributionChange = (month, value) => {
+    setContributions(prev => ({
+      ...prev,
+      [month]: parseFloat(value) || 0
+    }));
+  };
+
+  const saveContribution = async (month) => {
+    try {
+      await axios.put(
+        `${API}/snapshots/monthly-contribution?year=${selectedYear}&month=${month}&contribution=${contributions[month]}`
+      );
+      toast.success('Valor aplicado salvo!');
+      fetchData();
+    } catch (error) {
+      console.error('Error saving contribution:', error);
+      toast.error('Erro ao salvar');
+    }
+  };
+
   const formatCurrency = (value) => {
     return new Intl.NumberFormat('pt-BR', {
       style: 'currency',
-      currency: 'BRL'
+      currency: 'BRL',
+      minimumFractionDigits: 2
     }).format(value || 0);
   };
 
-  const calculateGrowth = (currentIndex) => {
-    if (currentIndex >= monthlyHistory.length - 1) return { value: 0, percent: 0 };
+  const calculateGrowth = (currentMonth) => {
+    const current = monthlyData.find(m => m.month === currentMonth);
+    const previous = monthlyData.find(m => m.month === currentMonth - 1);
     
-    const current = monthlyHistory[currentIndex];
-    const previous = monthlyHistory[currentIndex + 1];
+    if (!current || !previous || previous.total_current === 0) {
+      return { value: 0, percent: 0 };
+    }
     
-    const growth = current.total_current - previous.total_current - current.monthly_contribution;
+    const contrib = contributions[currentMonth - 1] || 0;
+    const growth = current.total_current - previous.total_current - contrib;
     const growthPercent = (growth / previous.total_current) * 100;
     
     return { value: growth, percent: growthPercent };
   };
+
+  // Prepare data for bar chart
+  const chartData = monthlyData.map(m => ({
+    month: MONTHS_SHORT[m.month - 1],
+    value: m.total_current
+  }));
 
   if (loading) {
     return (
@@ -84,7 +127,7 @@ export default function History() {
           <h1 className="text-4xl md:text-5xl font-black text-white tracking-tight" style={{ fontFamily: 'Chivo, sans-serif' }}>
             Histórico
           </h1>
-          <p className="text-slate-400 mt-2">Evolução patrimonial mês a mês baseada nas transações</p>
+          <p className="text-slate-400 mt-2">Evolução patrimonial mês a mês</p>
         </div>
         <div className="flex items-center gap-4">
           <Select value={selectedYear.toString()} onValueChange={(value) => setSelectedYear(parseInt(value))}>
@@ -100,8 +143,121 @@ export default function History() {
         </div>
       </div>
 
-      {/* Summary Cards */}
-      {monthlyHistory.length > 0 && (
+      {/* Bar Chart */}
+      <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5">
+        <CardHeader>
+          <CardTitle className="text-xl font-bold text-white" style={{ fontFamily: 'Chivo, sans-serif' }}>
+            Evolução do Patrimônio - {selectedYear}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.1)" />
+              <XAxis dataKey="month" stroke="#94a3b8" style={{ fontSize: '12px' }} />
+              <YAxis stroke="#94a3b8" style={{ fontSize: '12px' }} tickFormatter={(value) => `${(value / 1000).toFixed(0)}k`} />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: '#0f172a',
+                  border: '1px solid rgba(148, 163, 184, 0.1)',
+                  borderRadius: '8px',
+                  color: '#fff'
+                }}
+                formatter={(value) => formatCurrency(value)}
+              />
+              <Bar dataKey="value" fill="#a3e635" radius={[8, 8, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      {/* Monthly Timeline */}
+      <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5">
+        <CardHeader>
+          <CardTitle className="text-xl font-bold text-white" style={{ fontFamily: 'Chivo, sans-serif' }}>
+            Detalhamento Mensal
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <div className="flex gap-4 min-w-max pb-4">
+              {monthlyData.map((month, index) => {
+                const growth = index > 0 ? calculateGrowth(month.month) : null;
+                const hasData = month.total_current > 0;
+                
+                return (
+                  <div key={month.month} className="flex items-center gap-4">
+                    {/* Month Card */}
+                    <div className={`w-48 p-4 rounded-lg border transition-all ${
+                      hasData 
+                        ? 'bg-slate-800/50 border-white/10' 
+                        : 'bg-slate-900/30 border-white/5'
+                    }`}>
+                      {/* Month Name */}
+                      <div className="text-center mb-3">
+                        <h3 className="font-bold text-white text-lg">{MONTHS_PT[month.month - 1]}</h3>
+                      </div>
+                      
+                      {/* Patrimônio */}
+                      <div className="mb-3">
+                        <p className="text-xs text-slate-400 mb-1">Patrimônio</p>
+                        <p className={`text-sm font-bold currency ${
+                          hasData ? 'text-white' : 'text-slate-600'
+                        }`}>
+                          {formatCurrency(month.total_current)}
+                        </p>
+                      </div>
+                      
+                      {/* Valor Aplicado */}
+                      <div>
+                        <p className="text-xs text-slate-400 mb-1">Valor Aplicado</p>
+                        <div className="flex gap-1">
+                          <Input
+                            type="number"
+                            step="0.01"
+                            value={contributions[month.month] || ''}
+                            onChange={(e) => handleContributionChange(month.month, e.target.value)}
+                            className="bg-slate-950/50 border-white/10 text-white text-xs h-8 px-2"
+                            placeholder="0.00"
+                          />
+                          <Button
+                            size="sm"
+                            onClick={() => saveContribution(month.month)}
+                            className="bg-[#a3e635]/10 text-[#a3e635] hover:bg-[#a3e635]/20 h-8 w-8 p-0"
+                            title="Salvar"
+                          >
+                            <Save size={14} />
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                    
+                    {/* Growth Arrow */}
+                    {index < 11 && growth && (
+                      <div className="flex flex-col items-center justify-center">
+                        <ArrowRight className="text-slate-500 mb-1" size={20} />
+                        {hasData && monthlyData[index + 1]?.total_current > 0 ? (
+                          <div className={`text-xs font-bold flex items-center gap-1 ${
+                            growth.percent >= 0 ? 'text-[#34d399]' : 'text-[#f43f5e]'
+                          }`}>
+                            {growth.percent >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                            {Math.abs(growth.percent).toFixed(1)}%
+                          </div>
+                        ) : (
+                          <div className="text-xs text-slate-600">-</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Summary */}
+      {monthlyData.some(m => m.total_current > 0) && (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
           <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5">
             <CardHeader className="pb-3">
@@ -109,143 +265,44 @@ export default function History() {
             </CardHeader>
             <CardContent>
               <div className="text-xl font-black text-white currency" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
-                {formatCurrency(monthlyHistory[monthlyHistory.length - 1]?.total_current || 0)}
+                {formatCurrency(monthlyData.find(m => m.total_current > 0)?.total_current || 0)}
               </div>
-              <p className="text-xs text-slate-500 mt-1">{MONTHS_PT[monthlyHistory[monthlyHistory.length - 1]?.month - 1]}</p>
             </CardContent>
           </Card>
+          
           <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5">
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-slate-400">Patrimônio Atual</CardTitle>
+              <CardTitle className="text-sm font-medium text-slate-400">Patrimônio Final</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="text-xl font-black text-white currency" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
-                {formatCurrency(monthlyHistory[0]?.total_current || 0)}
+                {formatCurrency(monthlyData[monthlyData.length - 1]?.total_current || 0)}
               </div>
-              <p className="text-xs text-slate-500 mt-1">{MONTHS_PT[monthlyHistory[0]?.month - 1]}</p>
             </CardContent>
           </Card>
+          
           <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-medium text-slate-400">Aportes Totais</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="text-xl font-black text-[#a3e635] currency" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
-                {formatCurrency(monthlyHistory.reduce((sum, m) => sum + m.monthly_contribution, 0))}
+                {formatCurrency(Object.values(contributions).reduce((sum, v) => sum + v, 0))}
               </div>
             </CardContent>
           </Card>
+          
           <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5">
             <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-medium text-slate-400">Evolução</CardTitle>
+              <CardTitle className="text-sm font-medium text-slate-400">Meses com Dados</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className={`text-xl font-black currency ${
-                monthlyHistory[0]?.total_gain >= 0 ? 'text-[#34d399]' : 'text-[#f43f5e]'
-              }`} style={{ fontFamily: 'JetBrains Mono, monospace' }}>
-                {formatCurrency(monthlyHistory[0]?.total_gain || 0)}
+              <div className="text-xl font-black text-white" style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+                {monthlyData.filter(m => m.total_current > 0).length} / 12
               </div>
-              <p className={`text-xs mt-1 flex items-center gap-1 ${
-                monthlyHistory[0]?.total_gain_percent >= 0 ? 'text-[#34d399]' : 'text-[#f43f5e]'
-              }`}>
-                {monthlyHistory[0]?.total_gain_percent >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                {monthlyHistory[0]?.total_gain_percent?.toFixed(2)}%
-              </p>
             </CardContent>
           </Card>
         </div>
-      )}
-
-      {/* Monthly Evolution */}
-      {monthlyHistory.length > 0 ? (
-        <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5">
-          <CardHeader>
-            <CardTitle className="text-xl font-bold text-white" style={{ fontFamily: 'Chivo, sans-serif' }}>
-              Evolução Mensal - {selectedYear}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Accordion type="single" collapsible className="w-full">
-              {monthlyHistory.map((monthData, index) => {
-                const growth = calculateGrowth(index);
-                return (
-                  <AccordionItem key={monthData.month_key} value={monthData.month_key} className="border-white/5">
-                    <AccordionTrigger className="hover:no-underline hover:bg-white/5 px-4 rounded-lg">
-                      <div className="flex justify-between items-center w-full pr-4">
-                        <div className="flex items-center gap-4">
-                          <div className="w-32">
-                            <span className="font-bold text-white">{MONTHS_PT[monthData.month - 1]}</span>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-sm text-slate-400">Patrimônio</div>
-                            <div className="font-semibold text-white currency text-sm">{formatCurrency(monthData.total_current)}</div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-6">
-                          <div className="text-right">
-                            <div className="text-sm text-slate-400">Aporte</div>
-                            <div className="font-semibold text-[#a3e635] currency text-sm">{formatCurrency(monthData.monthly_contribution)}</div>
-                          </div>
-                          {index < monthlyHistory.length - 1 && (
-                            <div className="text-right">
-                              <div className="text-sm text-slate-400">Crescimento</div>
-                              <div className={`font-semibold text-sm flex items-center gap-1 ${
-                                growth.value >= 0 ? 'text-[#34d399]' : 'text-[#f43f5e]'
-                              }`}>
-                                {growth.value >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                                {growth.percent.toFixed(2)}%
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </AccordionTrigger>
-                    <AccordionContent className="px-4 pb-4">
-                      <div className="mt-4 overflow-x-auto">
-                        <Table>
-                          <TableHeader>
-                            <TableRow className="border-white/5 hover:bg-transparent">
-                              <TableHead className="text-slate-400 text-xs">Ativo</TableHead>
-                              <TableHead className="text-slate-400 text-xs">Categoria</TableHead>
-                              <TableHead className="text-slate-400 text-xs text-right">Qtd</TableHead>
-                              <TableHead className="text-slate-400 text-xs text-right">PM</TableHead>
-                              <TableHead className="text-slate-400 text-xs text-right">PM c/ Div</TableHead>
-                              <TableHead className="text-slate-400 text-xs text-right">Preço Atual</TableHead>
-                              <TableHead className="text-slate-400 text-xs text-right">Valor</TableHead>
-                              <TableHead className="text-slate-400 text-xs text-right">% Carteira</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {monthData.assets.map(asset => (
-                              <TableRow key={asset.asset_id} className="border-white/5 text-xs">
-                                <TableCell className="font-medium text-white">{asset.asset_name}</TableCell>
-                                <TableCell className="text-slate-400">{CATEGORY_NAMES[asset.category]}</TableCell>
-                                <TableCell className="text-right text-slate-300">{asset.quantity.toFixed(4)}</TableCell>
-                                <TableCell className="text-right text-slate-300 currency">{formatCurrency(asset.avg_price)}</TableCell>
-                                <TableCell className="text-right text-[#34d399] currency">{formatCurrency(asset.avg_price_with_dividends)}</TableCell>
-                                <TableCell className="text-right text-slate-300 currency">{formatCurrency(asset.current_price)}</TableCell>
-                                <TableCell className="text-right font-semibold text-white currency">{formatCurrency(asset.total_value)}</TableCell>
-                                <TableCell className="text-right text-slate-300">{asset.percentage_of_portfolio.toFixed(2)}%</TableCell>
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
-                );
-              })}
-            </Accordion>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card className="bg-gradient-to-br from-slate-900 to-slate-950 border-white/5">
-          <CardContent className="flex flex-col items-center justify-center py-12">
-            <Calendar className="h-16 w-16 text-slate-600 mb-4" />
-            <p className="text-slate-400 text-lg mb-2">Nenhuma transação encontrada</p>
-            <p className="text-slate-500 text-sm">Adicione transações nas páginas de ativos para visualizar o histórico</p>
-          </CardContent>
-        </Card>
       )}
     </div>
   );
