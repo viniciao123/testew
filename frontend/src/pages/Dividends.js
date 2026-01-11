@@ -54,12 +54,13 @@ export default function Dividends() {
 
       const [dividendsRes, assetsRes, summaryRes] = await Promise.all([
         axios.get(`${API}/dividends?${params.toString()}`),
-        axios.get(`${API}/assets?category=acoes,fiis`),
+        axios.get(`${API}/assets`),
         axios.get(`${API}/dividends/summary?${params.toString()}`)
       ]);
 
       setDividends(dividendsRes.data);
-      setAssets(assetsRes.data);
+      // Filter only acoes and fiis for dividends
+      setAssets(assetsRes.data.filter(a => a.category === 'acoes' || a.category === 'fiis'));
       setSummary(summaryRes.data);
     } catch (error) {
       console.error('Error fetching data:', error);
